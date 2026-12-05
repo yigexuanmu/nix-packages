@@ -4,7 +4,7 @@
 #
 # 约定：pkgs/<name>/default.nix 就是一个包，属性名 = 目录名。
 # 下划线开头的目录不算包（可放共享源码 / 片段）。
-# lib / overlays 是特殊属性，overlay.nix 会把它们排除，不会进 nixpkgs。
+# lib / overlays / homeModules 等特殊属性会被 overlay.nix 排除，不会进 nixpkgs。
 { pkgs ? import <nixpkgs> { } }:
 
 let
@@ -25,4 +25,7 @@ packages
   lib = import ./lib { inherit pkgs; };
 
   overlays = import ./overlays;
+
+  homeModules = import ./home-modules;
+  homeManagerModules = import ./home-modules; # NUR 的别名，两种写法都能用
 }

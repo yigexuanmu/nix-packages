@@ -10,6 +10,7 @@ let
     || n == "overlays"
     || n == "nixosModules"
     || n == "homeModules"
+    || n == "homeManagerModules"
     || n == "darwinModules"
     || n == "flakeModules";
 

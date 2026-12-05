@@ -3,7 +3,8 @@
 Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-community/NUR) 与
 [nur-packages-template](https://github.com/nix-community/nur-packages-template)：
 每个 `pkgs/<name>/default.nix` 就是一个包，属性名等于目录名，`flake.nix`
-把整组包同时以 overlay、`packages`、`legacyPackages` 三种形式暴露出来。
+把整组包同时以 overlay、`packages`、`legacyPackages` 三种形式暴露出来，
+另外提供 NUR 同款的 `homeModules`（Home Manager 侧用）。
 
 ## 包含的包
 
@@ -32,8 +33,26 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 }
 ```
 
-不想要 overlay、只想取单个包时（Home Manager 侧常这么用，因为它的 `pkgs`
-可能没有加载 overlay）：
+### Home Manager
+
+仓库提供 `homeModules.default`（别名 `homeManagerModules.default`，与 NUR 一致），
+它就是帮你把上面那行 overlay 接上：
+
+```nix
+homeManagerConfiguration {
+  modules = [
+    inputs.nix-packages.homeModules.default
+    # ...
+  ];
+  # 之后 pkgs.clash-party / pkgs.codearts-agent / ... 在 HM 侧同样可用
+}
+```
+
+它只在 Home Manager 自己构造 `pkgs` 时生效（HM 会应用 `nixpkgs.overlays`）。
+如果你把 `pkgs` 传进去且 overlay 被忽略（`pkgs.path` 不是你想要的那个 nixpkgs 时就是这种情况），
+改用下面的单包形式。
+
+### 只取单个包（不接 overlay）
 
 ```nix
 inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.clash-party

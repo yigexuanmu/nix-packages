@@ -18,6 +18,10 @@
       # nixpkgs.overlays = [ inputs.nix-packages.overlays.default ];
       overlays.default = import ./overlay.nix;
 
+      # Home Manager: modules = [ inputs.nix-packages.homeModules.default ];
+      homeModules = import ./home-modules;
+      homeManagerModules = self.homeModules;
+
       # 全部包的完整属性集（等价于 `nix-build . -A <name>`）
       legacyPackages = forAllSystems (system: import ./default.nix { pkgs = pkgsFor system; });
 
