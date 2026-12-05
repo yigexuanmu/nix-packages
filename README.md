@@ -89,6 +89,14 @@ nix-instantiate --eval -E '(import /path/to/nix-packages {}).clash-party.name'
 
 目录名以下划线开头不会被当作包，可以放共享源码或片段。
 
+## 给 AI 的约定
+
+新增或修改包时，按上面的 1–4 步写 `pkgs/<name>/default.nix`（`callPackage` 参数注入、
+源用 `fetchurl`/`fetchFromGitHub` 带 hash、`meta` 写全、`sourceProvenance` 标清二进制、
+`nix build .#<name>` 验证通过），同时把这行包名补进上面「包含的包」表格，然后
+`git add -A && git commit && git push` 到 `main`；最后提醒用户在自己的配置仓库里
+`nix flake update nix-packages` 并重建（否则消费端仍用旧 rev）。
+
 ## 说明
 
 - 这里的表达式只做打包与安装路径修正，程序本体都来自各自上游的分发物。
