@@ -9,13 +9,22 @@
 # libvulkan / libEGL / libX11 / libX11-xcb / libwayland-client / libxkbcommon /
 # libXcursor / libXi / libdbus-1。这些库必须能被 dlopen 找到，而 dlopen 沿调用方
 # 的 DT_RUNPATH 查找，所以用 autoPatchelfHook 的 runtimeDependencies 把库目录
-# 写进二进制 RPATH 即可，不需要 makeWrapper 改 LD_LIBRARY_PATH。
+# 写进二进制 RPATH 即可，不需要靠 LD_LIBRARY_PATH 兜底。
+#
+# 但光能加载 libvulkan.so.1 还不够：loader 还得找到 ICD 清单。vulkan-loader 只搜
+# $XDG_DATA_DIRS/*/vulkan/icd.d、/etc/vulkan/icd.d、~/.local/share/vulkan/icd.d，
+# 而 NixOS 把驱动放在 /run/opengl-driver（addDriverRunpath.driverLink）——
+# 不在上面的列表里。找不到 ICD 时 wgpu 连 adapter 都拿不到，再被上游的
+# --safe-gpu 重试降级成 CPU 合成器：看起来能跑，其实硬件加速没生效。
+# 所以这里加一层 wrapper，启动时把系统驱动目录补进 XDG_DATA_DIRS
+# （同一路径下的 glvnd/egl_vendor.d 也一并被 libglvnd 认到）。
 {
   lib,
   stdenv,
   fetchurl,
   autoPatchelfHook,
   desktop-file-utils,
+  makeWrapper,
   dbus,
   libGL,
   wayland,
@@ -25,6 +34,11 @@
   libxcursor,
   libxi,
   vulkan-loader,
+  # NixOS 的驱动目录；写成带默认值的参数，是为了消费者用较旧的 nixpkgs
+  # （没有 addDriverRunpath 这个属性）时仍能求值。
+  addDriverRunpath ? {
+    driverLink = "/run/opengl-driver";
+  },
 }:
 
 let
@@ -78,6 +92,7 @@ stdenv.mkDerivation rec {
   nativeBuildInputs = [
     autoPatchelfHook
     desktop-file-utils # 安装时校验 desktop 文件并生成 mimeinfo 缓存
+    makeWrapper
   ];
 
   buildInputs = runtimeDependencies ++ [ stdenv.cc.cc.lib ];
@@ -104,11 +119,29 @@ stdenv.mkDerivation rec {
     runHook postInstall
   '';
 
+  # 让 Vulkan/GLVND 能找到系统驱动：只在驱动目录真的存在时追加，
+  # 幂等（重复启动不会叠加），且只 append 不抢占用户已有的 XDG_DATA_DIRS 顺序。
+  # 非 NixOS 上没有 /run/opengl-driver，这段直接跳过，不会造成副作用。
+  postFixup = ''
+    for prog in photocraft photocraft-cli; do
+      wrapProgram "$out/bin/$prog" --run '
+        driverShare="${addDriverRunpath.driverLink}/share"
+        if [ -d "$driverShare/vulkan/icd.d" ]; then
+          case ":''${XDG_DATA_DIRS:-}:" in
+            *":$driverShare:"*) ;;
+            *) export XDG_DATA_DIRS="''${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$driverShare" ;;
+          esac
+        fi
+      '
+    done
+  '';
+
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
 
-    # 二进制自报版本：能跑起来就说明 ELF 解释器与 glibc 匹配
+    # 二进制自报版本：能跑起来就说明 ELF 解释器与 glibc 匹配，
+    # 也顺带证明 wrapper 的 shell 片段没写坏
     versionOutput=$($out/bin/photocraft-cli --version)
     echo "$versionOutput"
     case "$versionOutput" in
@@ -120,6 +153,15 @@ stdenv.mkDerivation rec {
     desktop-file-validate $out/share/applications/ai.storyteller.photocraft.desktop
     test -x $out/bin/photocraft
     test -f $out/share/icons/hicolor/scalable/apps/ai.storyteller.photocraft.svg
+
+    # 驱动目录注入是 GPU 加速的前提，防止以后重构时被悄悄删掉
+    for prog in photocraft photocraft-cli; do
+      grep -q 'XDG_DATA_DIRS' "$out/bin/$prog" || {
+        echo "$prog 缺少驱动目录注入" >&2
+        exit 1
+      }
+      test -x "$out/bin/.$prog-wrapped"
+    done
 
     runHook postInstallCheck
   '';
