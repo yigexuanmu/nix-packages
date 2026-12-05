@@ -14,6 +14,7 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 | `clash-party` | Clash Party（mihomo 图形客户端）deb 重打包 | GPL-3.0 |
 | `codearts-agent` | 华为 CodeArts Agent（VS Code 系 IDE）deb 重打包 | unfree |
 | `waywallen-layer-shell` | waywallen-display 的 layer-shell 预编译二进制 | 未标注 |
+| `photocraft` | PhotoCraft 图像编辑器（官方 release 二进制） | MIT OR Apache-2.0 |
 
 ## 用法
 
