@@ -16,6 +16,7 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 | `waywallen-layer-shell` | waywallen-display 的 layer-shell 预编译二进制 | 未标注 |
 | `photocraft` | PhotoCraft 图像编辑器（官方 release 二进制） | MIT OR Apache-2.0 |
 | `key2touch` | 把键盘 / 手柄映射为触屏操作（Wayland / Waydroid，GTK4 应用） | GPL-3.0-or-later |
+| `litemiyu` | LiteMiyu 终端 Agent Harness（官方 release 静态二进制） | AGPL-3.0 |
 
 `key2touch` 还需要系统的 uinput 权限才能创建虚拟触摸屏，NixOS 上这样启用它自带的
 udev 规则与内核模块（并把用户加入 `input` 组）：
@@ -25,6 +26,9 @@ services.udev.packages = [ inputs.nix-packages.packages.${pkgs.stdenv.hostPlatfo
 boot.kernelModules = [ "uinput" ];
 users.users.<name>.extraGroups = [ "input" ];
 ```
+
+`litemiyu` 是单文件静态二进制，不依赖任何共享库；随包的 `web` 联网工具已经通过
+wrapper 把 `curl` 放进 `PATH`，装好即可直接运行。
 
 ## 用法
 
