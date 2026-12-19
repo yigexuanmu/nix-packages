@@ -2,8 +2,7 @@
 #
 # 上游是 Rust 写的终端 Agent Harness，整个程序是一个全静态链接的 ELF
 # （readelf 无动态段），不依赖任何共享库，因此不需要 autoPatchelfHook / 解释器修正。
-# 每个 release 提供 Linux x86_64 / aarch64 / loongarch64 的 tar.gz；nixpkgs
-# 目前没有 loongarch64-linux，故只打包 x86_64-linux 与 aarch64-linux。
+# 官方 release 提供 Linux x86_64 / aarch64 的 tar.gz。
 #
 # 压缩包里有三个东西：
 #   - litemiyu：主程序，单文件静态可执行
@@ -33,9 +32,6 @@ let
       suffix = "linux-aarch64";
       sha256 = "928047844edc41bce90c70d50c2a6915f419aecbe6ec7f44fdcf9268ad510627";
     };
-    # 上游另有 loongarch64 的 tar.gz，但 nixpkgs / NixOS 目前没有
-    # loongarch64-linux 平台，这里不收录；官方另有 macOS aarch64 /
-    # Android(Termux) 的产物，也仅收 Linux。
   };
 
   system = stdenv.hostPlatform.system;
