@@ -45,12 +45,12 @@ let
   sources = {
     x86_64-linux = {
       suffix = "linux-x86_64";
-      # 取自官方 release 的 SHA256SUMS.txt（附 .asc 签名），与本地下载实测一致
-      sha256 = "4383aef67a07cc370ad250a6ed60015205d3e6c463faf3ff4b0f67b8178ccfc8";
+      # 取自官方 release 的 SHA256SUMS.txt（附 .asc 签名）
+      sha256 = "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859";
     };
     aarch64-linux = {
       suffix = "linux-aarch64";
-      sha256 = "fcc81c38ae62c72fa9f4fd1ec3d18396493ba261662792d6995cc35905ce71d2";
+      sha256 = "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f";
     };
     # 官方另发 riscv64 的 deb/rpm/tar.gz 与 freebsd 的 tar.gz，需要时按上面的格式补。
   };
@@ -73,7 +73,7 @@ let
 in
 stdenv.mkDerivation rec {
   pname = "photocraft";
-  version = "0.23.1";
+  version = "0.24.6";
 
   # 用 if 而不是直接取表，是为了让不支持的平台仍能求值（flake 会对所有
   # flakeExposed 系统求 isDerivation），只在真正构建时才报错。
