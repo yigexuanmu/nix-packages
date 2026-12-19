@@ -8,7 +8,13 @@
 #
 # gtk4-layer-shell 必须先于 libwayland-client 加载，否则 layer surface 初始化失败。
 # 上游 __main__.py 靠 LD_PRELOAD 做到这点，但它用 ctypes.util.find_library 找库，
-# 在 NixOS 上查不到 store 路径；所以 wrapper 里直接预加载 store 里的库。
+# 在 NixOS 上查不到 store 路径；这里用环境变量把 store 里的库路径告诉它，只在真正
+# 启动 GUI 时才 re-exec 带 LD_PRELOAD，CLI 子命令（key2touch on/off/status…）不再
+# 白白预加载整个 GTK 栈。
+#
+# tray.py 的 _item_prop 原本每次读取任意托盘属性都会重新构造全部 GLib.Variant，
+# 其中 IconPixmap（~30 KB 的 a(iiay)）在 PyGObject 里构造一次约 0.16 s；托盘宿主
+# 轮询属性时主循环会被卡住数秒（启动慢、界面卡顿）。patch 后只在初始化时构造一次。
 #
 # NixOS 上启用 udev 规则 / uinput 模块（否则只能读键盘、不能建虚拟触摸屏）：
 #     services.udev.packages = [ pkgs.key2touch ];
@@ -45,6 +51,11 @@ stdenv.mkDerivation rec {
     rev = "af513eb65d32bc2b68aebbae04bcfd7937aafbc0";
     hash = "sha256-M8sjqkrsAnlginwlyW8wmbQn9sBZh+x328JlsbRqDEg=";
   };
+
+  patches = [
+    ./tray-cache-properties.patch
+    ./layer-shell-lib-env.patch
+  ];
 
   nativeBuildInputs = [
     makeWrapper
@@ -89,7 +100,7 @@ stdenv.mkDerivation rec {
     makeWrapper ${pythonEnv}/bin/python3 $out/bin/key2touch \
       --add-flags "-m key2touch" \
       --prefix PYTHONPATH : "$out/lib/key2touch" \
-      --prefix LD_PRELOAD : "${gtk4-layer-shell}/lib/libgtk4-layer-shell.so"
+      --set KEY2TOUCH_LAYER_SHELL_LIB "${gtk4-layer-shell}/lib/libgtk4-layer-shell.so"
 
     runHook postInstall
   '';

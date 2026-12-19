@@ -1,0 +1,11 @@
+--- a/key2touch/__main__.py
++++ b/key2touch/__main__.py
+@@ -10,7 +10,7 @@
+     # cannot intercept the protocol and layer surfaces fail to initialize.
+     if "gtk4-layer-shell" in os.environ.get("LD_PRELOAD", ""):
+         return
+-    lib = ctypes.util.find_library("gtk4-layer-shell")
++    lib = os.environ.get("KEY2TOUCH_LAYER_SHELL_LIB") or ctypes.util.find_library("gtk4-layer-shell")
+     if not lib:
+         sys.exit("找不到 libgtk4-layer-shell，请安装 gtk4-layer-shell")
+     for d in ("/usr/lib", "/usr/lib64", "/usr/local/lib"):
