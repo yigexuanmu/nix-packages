@@ -11,11 +11,11 @@
 
 stdenv.mkDerivation rec {
   pname = "waywallen-layer-shell";
-  version = "0.4.2";
+  version = "0.4.10";
 
   src = fetchurl {
     url = "https://github.com/waywallen/waywallen-display/releases/download/v${version}/waywallen-layer-shell-${version}-x86_64.tar.gz";
-    sha256 = "a2c4fe03547fddb74bf76a6ef7c7a8616cc72f525b286ee9489760cc77fd1748";
+    sha256 = "b8d102ce38587511080493e4e80c361c2c9865b0179f3ad94f4e136e120062f9";
   };
 
   nativeBuildInputs = [patchelf makeWrapper];
