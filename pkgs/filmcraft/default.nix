@@ -17,13 +17,17 @@
 # Vulkan loader 的默认搜索路径不包含它，找不到 ICD 会退回 CPU 合成器。所以这里加一层
 # wrapper，启动时把系统驱动目录的 share 子目录补进 XDG_DATA_DIRS（vulkan/icd.d 与
 # glvnd/egl_vendor.d 都在那里），只在目录存在时追加且幂等。
+# 另外，上游字库只扫描几个固定目录（/usr/share/fonts、/usr/local/share/fonts、
+# ~/.local/share/fonts、~/.fonts），不走 fontconfig。NixOS 上没有 /usr/share/fonts，
+# 系统/用户字体都在 /nix/store 里，所以字体列表只能看到 ~/.local/share/fonts 和内置字体。
+# 启动器用 fc-list 把 fontconfig 认识的所有字体软链到一个缓存目录（只链字体文件，
+# 因为上游不会跟进目录软链），再用 bwrap 把该目录挂到 /usr/share/fonts 上。
 {
   lib,
   stdenv,
   fetchurl,
   autoPatchelfHook,
   desktop-file-utils,
-  makeWrapper,
   alsa-lib,
   dbus,
   libGL,
@@ -35,6 +39,9 @@
   libxcursor,
   libxi,
   vulkan-loader,
+  bubblewrap,
+  coreutils,
+  fontconfig,
   # NixOS 的驱动目录；写成带默认值的参数，是为了消费者用较旧的 nixpkgs
   # （没有 addDriverRunpath 这个属性）时仍能求值。
   addDriverRunpath ? {
@@ -96,10 +103,14 @@ stdenv.mkDerivation rec {
   nativeBuildInputs = [
     autoPatchelfHook
     desktop-file-utils # 安装时校验 desktop 文件
-    makeWrapper
   ];
 
-  buildInputs = runtimeDependencies ++ [ stdenv.cc.cc.lib ];
+  buildInputs = runtimeDependencies ++ [
+    stdenv.cc.cc.lib
+    bubblewrap
+    coreutils
+    fontconfig
+  ];
 
   inherit runtimeDependencies;
 
@@ -118,20 +129,96 @@ stdenv.mkDerivation rec {
     runHook postInstall
   '';
 
-  # 让 Vulkan/GLVND 能找到系统驱动：只在驱动目录真的存在时追加，
-  # 幂等（重复启动不会叠加），且只 append 不抢占用户已有的 XDG_DATA_DIRS 顺序。
-  # 非 NixOS 上没有 /run/opengl-driver，这段直接跳过，不会造成副作用。
+  # 两个程序共用同一个启动器：
+  #   1. 把系统驱动目录的 share 子目录补进 XDG_DATA_DIRS（Vulkan/GLVND 找 ICD 用）；
+  #   2. NixOS 上 /usr/share/fonts 不存在时，用 fc-list 生成按扩展名过滤的字体软链
+  #      目录并缓存（列表不变直接复用），再用 bwrap 把它挂到 /usr/share/fonts，
+  #      让程序能列出 fontconfig 认识的全部字体。非 NixOS 或 bwrap 不可用时直接
+  #      启动原程序，不改变原有行为。
   postFixup = ''
     for prog in filmcraft filmcraft-cli; do
-      wrapProgram "$out/bin/$prog" --run '
-        driverShare="${addDriverRunpath.driverLink}/share"
-        if [ -d "$driverShare/vulkan/icd.d" ]; then
-          case ":''${XDG_DATA_DIRS:-}:" in
-            *":$driverShare:"*) ;;
-            *) export XDG_DATA_DIRS="''${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$driverShare" ;;
-          esac
+      mv "$out/bin/$prog" "$out/bin/.$prog-real"
+    done
+
+    mkdir -p "$out/libexec"
+    cat > "$out/libexec/filmcraft-launch" <<'EOF'
+#!${stdenv.shell}
+# FilmCraft 启动器：GPU 驱动目录 + 字体目录可见性（见 nix 包内注释）。
+set -u
+
+real="$1"
+shift
+
+driverShare="${addDriverRunpath.driverLink}/share"
+if [ -d "$driverShare/vulkan/icd.d" ]; then
+  case ":''${XDG_DATA_DIRS:-}:" in
+    *":$driverShare:"*) ;;
+    *) export XDG_DATA_DIRS="''${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$driverShare" ;;
+  esac
+fi
+
+# 普通发行版已有 /usr/share/fonts，程序自己能扫描；直接启动。
+if [ -d /usr/share/fonts ]; then
+  exec "$real" "$@"
+fi
+
+export PATH="${coreutils}/bin:$PATH"
+cache_home="''${XDG_CACHE_HOME:-''${HOME:-/tmp}/.cache}"
+font_dir="$cache_home/filmcraft/system-fonts"
+merged="$font_dir/merged"
+list="$font_dir/list.txt"
+
+if mkdir -p "$font_dir" 2>/dev/null; then
+  tmp_list="$(mktemp "$font_dir/.list.XXXXXX" 2>/dev/null)" || tmp_list=""
+  if [ -n "$tmp_list" ]; then
+    "${fontconfig}/bin/fc-list" --format '%{file}\n' 2>/dev/null | LC_ALL=C sort -u > "$tmp_list" || true
+    if [ -s "$tmp_list" ]; then
+      if [ ! -d "$merged" ] || [ ! -f "$list" ] || ! cmp -s "$tmp_list" "$list"; then
+        tmp_dir="$(mktemp -d "$font_dir/.merged.XXXXXX" 2>/dev/null)" || tmp_dir=""
+        if [ -n "$tmp_dir" ]; then
+          n=0
+          while IFS= read -r f; do
+            case "$f" in
+              *.ttf|*.TTF|*.otf|*.OTF|*.ttc|*.TTC|*.otc|*.OTC)
+                if [ -f "$f" ]; then
+                  n=$((n + 1))
+                  ext="''${f##*.}"
+                  ln -s "$f" "$tmp_dir/$(printf '%05d.%s' "$n" "$ext")"
+                fi
+                ;;
+            esac
+          done < "$tmp_list"
+          if [ "$n" -gt 0 ]; then
+            rm -rf "$merged"
+            mv "$tmp_dir" "$merged"
+            cat "$tmp_list" > "$list"
+          else
+            rm -rf "$tmp_dir"
+          fi
         fi
-      '
+      fi
+    fi
+    rm -f "$tmp_list"
+  fi
+fi
+
+if [ -d "$merged" ] && "${bubblewrap}/bin/bwrap" --ro-bind / / true 2>/dev/null; then
+  args=(--bind / / --tmpfs /usr)
+  [ -d /usr/bin ] && args+=(--ro-bind /usr/bin /usr/bin)
+  args+=(--ro-bind "$merged" /usr/share/fonts)
+  exec "${bubblewrap}/bin/bwrap" "''${args[@]}" -- "$real" "$@"
+fi
+
+exec "$real" "$@"
+EOF
+    chmod +x "$out/libexec/filmcraft-launch"
+
+    for prog in filmcraft filmcraft-cli; do
+      cat > "$out/bin/$prog" <<EOF
+#!${stdenv.shell}
+exec "$out/libexec/filmcraft-launch" "$out/bin/.$prog-real" "\$@"
+EOF
+      chmod +x "$out/bin/$prog"
     done
   '';
 
@@ -163,14 +250,15 @@ stdenv.mkDerivation rec {
     test -f $out/share/doc/filmcraft/LICENSE-APACHE
     test -f $out/share/doc/filmcraft/LICENSE-MIT
 
-    # 驱动目录注入是 GPU 加速的前提，防止以后重构时被悄悄删掉
+    # 驱动目录注入与字体目录包装是运行的前提，防止以后重构时被悄悄删掉
     for prog in filmcraft filmcraft-cli; do
-      grep -q 'XDG_DATA_DIRS' "$out/bin/$prog" || {
-        echo "$prog 缺少驱动目录注入" >&2
-        exit 1
-      }
-      test -x "$out/bin/.$prog-wrapped"
+      test -x "$out/bin/$prog"
+      test -x "$out/bin/.$prog-real"
     done
+    grep -q 'XDG_DATA_DIRS' "$out/libexec/filmcraft-launch"
+    grep -q 'fc-list' "$out/libexec/filmcraft-launch"
+    grep -q 'bwrap' "$out/libexec/filmcraft-launch"
+    test -x "$out/libexec/filmcraft-launch"
 
     runHook postInstallCheck
   '';
