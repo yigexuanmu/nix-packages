@@ -17,6 +17,9 @@
 # Vulkan loader 的默认搜索路径不包含它，找不到 ICD 会退回 CPU 合成器。所以这里加一层
 # wrapper，启动时把系统驱动目录的 share 子目录补进 XDG_DATA_DIRS（vulkan/icd.d 与
 # glvnd/egl_vendor.d 都在那里），只在目录存在时追加且幂等。
+# 导出硬件编码（NVENC）是运行时 dlopen("libnvidia-encode.so.1") 等驱动库；glibc 的
+# ld.so.cache 在 NixOS 上不存在，驱动库只在 /run/opengl-driver/lib，所以还把这个目录
+# 追加进两个二进制的 RUNPATH，否则导出只能退回 CPU 编码器。
 # 另外，上游字库只扫描几个固定目录（/usr/share/fonts、/usr/local/share/fonts、
 # ~/.local/share/fonts、~/.fonts），不走 fontconfig。NixOS 上没有 /usr/share/fonts，
 # 系统/用户字体都在 /nix/store 里，所以字体列表只能看到 ~/.local/share/fonts 和内置字体。
@@ -44,6 +47,7 @@
   vulkan-loader,
   coreutils,
   fontconfig,
+  patchelf,
   # NixOS 的驱动目录；写成带默认值的参数，是为了消费者用较旧的 nixpkgs
   # （没有 addDriverRunpath 这个属性）时仍能求值。
   addDriverRunpath ? {
@@ -114,6 +118,13 @@ stdenv.mkDerivation rec {
   ];
 
   inherit runtimeDependencies;
+
+  # 追加到 autoPatchelfHook 生成的 RUNPATH 末尾：上游在运行时
+  # dlopen("libnvidia-encode.so.1") / ("libcuda.so.1") / ("libnvcuvid.so.1")，
+  # NixOS 没有 /etc/ld.so.cache，驱动库只在 /run/opengl-driver/lib；不在 RUNPATH
+  # 里时 dlopen 失败，导出会报 “no NVIDIA encoder driver” 并退回 CPU 软编码。
+  # （等价于 NixOS 的 addDriverRunpath，不能放 postFixup：autoPatchelf 会覆盖 RPATH。）
+  appendRunpaths = [ "${addDriverRunpath.driverLink}/lib" ];
 
   # 上游产物已 strip 过
   dontStrip = true;
@@ -253,6 +264,14 @@ EOF
     grep -q 'fc-list' "$out/libexec/filmcraft-launch"
     grep -q 'filmcraft-system-fonts' "$out/libexec/filmcraft-launch"
     ! grep -q 'bwrap' "$out/libexec/filmcraft-launch"
+
+    # 驱动库目录必须在 RUNPATH 里，否则 NVENC 的 dlopen("libnvidia-encode.so.1") 会失败
+    for prog in filmcraft filmcraft-cli; do
+      case "$(${patchelf}/bin/patchelf --print-rpath "$out/bin/.$prog-real")" in
+        *"${addDriverRunpath.driverLink}/lib"*) ;;
+        *) echo "$prog 的 RUNPATH 缺少驱动目录，NVENC 将不可用" >&2; exit 1 ;;
+      esac
+    done
     test -x "$out/libexec/filmcraft-launch"
 
     runHook postInstallCheck
