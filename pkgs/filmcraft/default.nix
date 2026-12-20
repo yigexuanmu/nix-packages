@@ -20,8 +20,11 @@
 # 另外，上游字库只扫描几个固定目录（/usr/share/fonts、/usr/local/share/fonts、
 # ~/.local/share/fonts、~/.fonts），不走 fontconfig。NixOS 上没有 /usr/share/fonts，
 # 系统/用户字体都在 /nix/store 里，所以字体列表只能看到 ~/.local/share/fonts 和内置字体。
-# 启动器用 fc-list 把 fontconfig 认识的所有字体软链到一个缓存目录（只链字体文件，
-# 因为上游不会跟进目录软链），再用 bwrap 把该目录挂到 /usr/share/fonts 上。
+# 启动器用 fc-list 把 fontconfig 认识的所有字体软链到 ~/.fonts/.filmcraft-system-fonts
+# （只链字体文件，因为上游不会跟进目录软链）。不能改用 bwrap 挂载 /usr/share/fonts：
+# 非特权用户命名空间里的 bind 挂载会被加上 nodev，导致 /dev/dri 与 /dev/nvidia* 不可用，
+# FilmCraft 会退化到 llvmpipe CPU 渲染。~/.fonts 是上游本来就会扫描的目录，且 NixOS
+# 默认 fontconfig 不扫描它，不会带来重复条目。
 {
   lib,
   stdenv,
@@ -39,7 +42,6 @@
   libxcursor,
   libxi,
   vulkan-loader,
-  bubblewrap,
   coreutils,
   fontconfig,
   # NixOS 的驱动目录；写成带默认值的参数，是为了消费者用较旧的 nixpkgs
@@ -107,7 +109,6 @@ stdenv.mkDerivation rec {
 
   buildInputs = runtimeDependencies ++ [
     stdenv.cc.cc.lib
-    bubblewrap
     coreutils
     fontconfig
   ];
@@ -131,10 +132,9 @@ stdenv.mkDerivation rec {
 
   # 两个程序共用同一个启动器：
   #   1. 把系统驱动目录的 share 子目录补进 XDG_DATA_DIRS（Vulkan/GLVND 找 ICD 用）；
-  #   2. NixOS 上 /usr/share/fonts 不存在时，用 fc-list 生成按扩展名过滤的字体软链
-  #      目录并缓存（列表不变直接复用），再用 bwrap 把它挂到 /usr/share/fonts，
-  #      让程序能列出 fontconfig 认识的全部字体。非 NixOS 或 bwrap 不可用时直接
-  #      启动原程序，不改变原有行为。
+  #   2. NixOS 上 /usr/share/fonts 不存在时，用 fc-list 在 ~/.fonts/.filmcraft-system-fonts
+  #      生成按扩展名过滤的字体软链目录（列表不变直接复用），让程序能列出 fontconfig
+  #      认识的全部字体。不建命名空间挂载，避免 nodev 屏蔽 GPU 设备节点。
   postFixup = ''
     for prog in filmcraft filmcraft-cli; do
       mv "$out/bin/$prog" "$out/bin/.$prog-real"
@@ -158,23 +158,24 @@ if [ -d "$driverShare/vulkan/icd.d" ]; then
 fi
 
 # 普通发行版已有 /usr/share/fonts，程序自己能扫描；直接启动。
-if [ -d /usr/share/fonts ]; then
+if [ -d /usr/share/fonts ] || [ -z "''${HOME:-}" ]; then
   exec "$real" "$@"
 fi
 
 export PATH="${coreutils}/bin:$PATH"
-cache_home="''${XDG_CACHE_HOME:-''${HOME:-/tmp}/.cache}"
-font_dir="$cache_home/filmcraft/system-fonts"
-merged="$font_dir/merged"
-list="$font_dir/list.txt"
+cache_home="''${XDG_CACHE_HOME:-$HOME/.cache}"
+font_cache="$cache_home/filmcraft/system-fonts"
+list="$font_cache/list.txt"
+fonts_target="$HOME/.fonts/.filmcraft-system-fonts"
 
-if mkdir -p "$font_dir" 2>/dev/null; then
-  tmp_list="$(mktemp "$font_dir/.list.XXXXXX" 2>/dev/null)" || tmp_list=""
+if mkdir -p "$font_cache" 2>/dev/null; then
+  tmp_list="$(mktemp "$font_cache/.list.XXXXXX" 2>/dev/null)" || tmp_list=""
   if [ -n "$tmp_list" ]; then
     "${fontconfig}/bin/fc-list" --format '%{file}\n' 2>/dev/null | LC_ALL=C sort -u > "$tmp_list" || true
     if [ -s "$tmp_list" ]; then
-      if [ ! -d "$merged" ] || [ ! -f "$list" ] || ! cmp -s "$tmp_list" "$list"; then
-        tmp_dir="$(mktemp -d "$font_dir/.merged.XXXXXX" 2>/dev/null)" || tmp_dir=""
+      if [ ! -d "$fonts_target" ] || [ ! -f "$list" ] || ! cmp -s "$tmp_list" "$list"; then
+        mkdir -p "$HOME/.fonts" 2>/dev/null || true
+        tmp_dir="$(mktemp -d "$HOME/.fonts/.filmcraft-fonts.XXXXXX" 2>/dev/null)" || tmp_dir=""
         if [ -n "$tmp_dir" ]; then
           n=0
           while IFS= read -r f; do
@@ -189,8 +190,8 @@ if mkdir -p "$font_dir" 2>/dev/null; then
             esac
           done < "$tmp_list"
           if [ "$n" -gt 0 ]; then
-            rm -rf "$merged"
-            mv "$tmp_dir" "$merged"
+            rm -rf "$fonts_target"
+            mv "$tmp_dir" "$fonts_target"
             cat "$tmp_list" > "$list"
           else
             rm -rf "$tmp_dir"
@@ -200,13 +201,6 @@ if mkdir -p "$font_dir" 2>/dev/null; then
     fi
     rm -f "$tmp_list"
   fi
-fi
-
-if [ -d "$merged" ] && "${bubblewrap}/bin/bwrap" --ro-bind / / true 2>/dev/null; then
-  args=(--bind / / --tmpfs /usr)
-  [ -d /usr/bin ] && args+=(--ro-bind /usr/bin /usr/bin)
-  args+=(--ro-bind "$merged" /usr/share/fonts)
-  exec "${bubblewrap}/bin/bwrap" "''${args[@]}" -- "$real" "$@"
 fi
 
 exec "$real" "$@"
@@ -257,7 +251,8 @@ EOF
     done
     grep -q 'XDG_DATA_DIRS' "$out/libexec/filmcraft-launch"
     grep -q 'fc-list' "$out/libexec/filmcraft-launch"
-    grep -q 'bwrap' "$out/libexec/filmcraft-launch"
+    grep -q 'filmcraft-system-fonts' "$out/libexec/filmcraft-launch"
+    ! grep -q 'bwrap' "$out/libexec/filmcraft-launch"
     test -x "$out/libexec/filmcraft-launch"
 
     runHook postInstallCheck
