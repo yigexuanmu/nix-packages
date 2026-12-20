@@ -15,6 +15,7 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 | `codearts-agent` | 华为 CodeArts Agent（VS Code 系 IDE）deb 重打包 | unfree |
 | `waywallen-layer-shell` | waywallen-display 的 layer-shell 预编译二进制 | 未标注 |
 | `photocraft` | PhotoCraft 图像编辑器（官方 release 二进制） | MIT OR Apache-2.0 |
+| `filmcraft` | FilmCraft 非线性视频编辑器（官方 release 二进制） | MIT OR Apache-2.0 |
 | `key2touch` | 把键盘 / 手柄映射为触屏操作（Wayland / Waydroid，GTK4 应用） | GPL-3.0-or-later |
 | `litemiyu` | LiteMiyu 终端 Agent Harness（官方 release 静态二进制） | AGPL-3.0 |
 
