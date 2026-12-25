@@ -28,4 +28,6 @@ packages
 
   homeModules = import ./home-modules;
   homeManagerModules = import ./home-modules; # NUR 的别名，两种写法都能用
+
+  nixosModules = import ./nixos-modules;
 }

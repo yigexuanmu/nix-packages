@@ -22,6 +22,9 @@
       homeModules = import ./home-modules;
       homeManagerModules = self.homeModules;
 
+      # NixOS: modules = [ inputs.nix-packages.nixosModules.default ];
+      nixosModules = import ./nixos-modules;
+
       # 全部包的完整属性集（等价于 `nix-build . -A <name>`）
       legacyPackages = forAllSystems (system: import ./default.nix { pkgs = pkgsFor system; });
 

@@ -4,7 +4,7 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 [nur-packages-template](https://github.com/nix-community/nur-packages-template)：
 每个 `pkgs/<name>/default.nix` 就是一个包，属性名等于目录名，`flake.nix`
 把整组包同时以 overlay、`packages`、`legacyPackages` 三种形式暴露出来，
-另外提供 NUR 同款的 `homeModules`（Home Manager 侧用）。
+另外提供 NUR 同款的 `homeModules`（Home Manager 侧用）与 `nixosModules`（NixOS 侧用）。
 
 ## 包含的包
 
@@ -30,6 +30,18 @@ users.users.<name>.extraGroups = [ "input" ];
 
 `litemiyu` 是单文件静态二进制，不依赖任何共享库；随包的 `web` 联网工具已经通过
 wrapper 把 `curl` 放进 `PATH`，装好即可直接运行。
+
+`clash-party` 在 NixOS 上开启 TUN 需要它的 privileged helper 做完「内核授权」。
+上游的 `clash-party-helper install` 会往 `/etc/systemd/system` 写单元，而 NixOS
+该目录只读，必然失败。导入本仓库的 `nixosModules.default` 并启用模块即可由 NixOS
+声明式地准备好 helper、sidecar core、逐字节匹配的 systemd 单元与 socket：
+
+```nix
+imports = [ inputs.nix-packages.nixosModules.default ];
+services.clash-party-helper.enable = true;
+# 有多个普通用户时需显式指定使用者（默认取唯一的 isNormalUser）：
+# services.clash-party-helper.owner = "mioha";
+```
 
 ## 用法
 
