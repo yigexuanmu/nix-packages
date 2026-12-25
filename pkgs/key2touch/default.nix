@@ -43,13 +43,13 @@ let
 in
 stdenv.mkDerivation rec {
   pname = "key2touch";
-  version = "unstable-2026-12-12";
+  version = "unstable-2026-12-24";
 
   src = fetchFromGitHub {
     owner = "SHORiN-KiWATA";
     repo = "key2touch";
-    rev = "af513eb65d32bc2b68aebbae04bcfd7937aafbc0";
-    hash = "sha256-M8sjqkrsAnlginwlyW8wmbQn9sBZh+x328JlsbRqDEg=";
+    rev = "08e8e050032df919e35548a71b84fb744f6d1ef0";
+    hash = "sha256-of86G7s7yr4kZqodSR2XfwNQFR8LS14HZl5iEx80Ri4=";
   };
 
   patches = [

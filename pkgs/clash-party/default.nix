@@ -32,11 +32,11 @@
 
 stdenv.mkDerivation rec {
   pname = "clash-party";
-  version = "2.0.5";
+  version = "2.0.6";
 
   src = fetchurl {
     url = "https://github.com/mihomo-party-org/clash-party/releases/download/v${version}/clash-party-linux-${version}-amd64.deb";
-    sha256 = "277a9cd9d41c946dc1a1b52231a6b32d88fd874d041371518f7da02874b4cdc6";
+    sha256 = "fa193b553f90bc1d547db0c5cd4c8cd44f47f234e63c37b20ad769788b18901d";
   };
 
   nativeBuildInputs = [

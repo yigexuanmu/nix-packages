@@ -43,11 +43,11 @@
 
 stdenv.mkDerivation rec {
   pname = "codearts-agent";
-  version = "26.12.100";
+  version = "26.12.200";
 
   src = fetchurl {
-    url = "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/ai/latest/codearts-agent-linux-x64-26.12.100-07c3528.deb";
-    hash = "sha256-RfDo0dhOqBik3LSCIBdCIr350B4rAyzeEjqjICb6Zrs=";
+    url = "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/ai/latest/codearts-agent-linux-x64-26.12.200-4447d67.deb";
+    hash = "sha256-Gi9Tt4LBU4mTEfu2qA34oOqPkI0kK1dnX0ERscuWzBA=";
   };
 
   nativeBuildInputs = [ dpkg autoPatchelfHook ];
