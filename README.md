@@ -18,6 +18,7 @@ Mioha 的个人 Nix 包仓库，布局参考 [NUR](https://github.com/nix-commun
 | `filmcraft` | FilmCraft 非线性视频编辑器（官方 release 二进制） | MIT OR Apache-2.0 |
 | `key2touch` | 把键盘 / 手柄映射为触屏操作（Wayland / Waydroid，GTK4 应用） | GPL-3.0-or-later |
 | `litemiyu` | LiteMiyu 终端 Agent Harness（官方 release 静态二进制） | AGPL-3.0 |
+| `bakaxl` | BakaXL 4 Minecraft 启动器（官方 Linux deb 重打包，附 jdk8/17/21/25） | unfree |
 
 `key2touch` 还需要系统的 uinput 权限才能创建虚拟触摸屏，NixOS 上这样启用它自带的
 udev 规则与内核模块（并把用户加入 `input` 组）：
@@ -30,6 +31,11 @@ users.users.<name>.extraGroups = [ "input" ];
 
 `litemiyu` 是单文件静态二进制，不依赖任何共享库；随包的 `web` 联网工具已经通过
 wrapper 把 `curl` 放进 `PATH`，装好即可直接运行。
+
+`bakaxl` 的启动器本身不带 Java，但会从 `JAVA_HOME` 和 `PATH` 中扫描可用的 Java。
+wrapper 参考 prismlauncher，把 `jdks`（默认 `jdk25 jdk21 jdk17 jdk8`）一起放进
+`PATH`，不同版本的 Minecraft 都能在启动器里选到对应 JDK；需要裁剪时用
+`pkgs.bakaxl.override { jdks = [ pkgs.jdk21 pkgs.jdk17 ]; }`。
 
 `clash-party` 在 NixOS 上开启 TUN 需要它的 privileged helper 做完「内核授权」。
 上游的 `clash-party-helper install` 会往 `/etc/systemd/system` 写单元，而 NixOS
