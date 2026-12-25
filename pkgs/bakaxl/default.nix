@@ -21,7 +21,6 @@
   autoPatchelfHook,
   makeWrapper,
   wrapGAppsHook3,
-  addDriverRunpath,
   cairo,
   dbus,
   gdk-pixbuf,
@@ -102,13 +101,22 @@ stdenv.mkDerivation rec {
   dontWrapGApps = true;
 
   postFixup = ''
+    # 渲染相关：
+    # * BAKAXL_WEBKIT_COMPAT=0 让 BakaXL 不再往 WebKit 注入
+    #   WEBKIT_DISABLE_DMABUF_RENDERER=1。在 NVIDIA + Wayland(niri) + WebKitGTK
+    #   2.54.3 上，禁用 DMABUF 渲染器反而会出现大块缺失/透明的损坏画面
+    #   （上游 issue BakaXL-Launcher/BakaXL#952），且 WebKitWebProcess 会
+    #   完全退回 CPU 渲染。本仓库的 WebKitGTK 已 >= 2.54.3，不再需要该回退。
+    # * 不再设置 __NV_DISABLE_EXPLICIT_SYNC：驱动带 egl-wayland2 且 niri 支持
+    #   linux-drm-syncobj，保留显式同步才是正确路径；关闭同步同样会引入帧错乱。
+    # * 不再往 LD_LIBRARY_PATH 塞 /run/opengl-driver/lib：libglvnd + driverLink
+    #   的 vendor json 已负责找到 NVIDIA EGL，注入多余库路径反而干扰加载。
     wrapProgram $out/bin/BakaXL \
       "''${gappsWrapperArgs[@]}" \
       --prefix PATH : ${lib.makeBinPath (lib.reverseList jdks)} \
       --prefix WEBKIT_GST_ALLOWED_URI_PROTOCOLS : asset \
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "$out/lib/BakaXL/gstreamer-1.0" \
-      --prefix LD_LIBRARY_PATH : ${lib.escapeShellArg "${addDriverRunpath.driverLink}/lib"} \
-      --set-default __NV_DISABLE_EXPLICIT_SYNC 1
+      --set-default BAKAXL_WEBKIT_COMPAT 0
   '';
 
   installCheckPhase = ''
@@ -122,6 +130,7 @@ stdenv.mkDerivation rec {
     grep -q '${lib.makeBinPath (lib.reverseList jdks)}' "$out/bin/BakaXL"
     grep -q 'WEBKIT_GST_ALLOWED_URI_PROTOCOLS' "$out/bin/BakaXL"
     grep -q 'GST_PLUGIN_SYSTEM_PATH_1_0' "$out/bin/BakaXL"
+    grep -q 'BAKAXL_WEBKIT_COMPAT' "$out/bin/BakaXL"
 
     runHook postInstallCheck
   '';
